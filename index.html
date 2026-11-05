@@ -469,7 +469,7 @@
   }
 
   // ---------------- state ----------------
-  let view = "dashboard"; // dashboard | cashflow | ledgerList | ledgerDetail | company | addCompany | renameCompany | entryForm | editEntry | calendar
+  let view = "dashboard"; // dashboard | cashflow | ledgerList | ledgerDetail | company | addCompany | renameCompany | entryForm | editEntry | calendar | multiEntry
   let ledgerParty = null;
   let entryType = "in"; // in | out
   let editingTxId = null;
@@ -486,6 +486,12 @@
   let loginError = "";
   let editingUserId = null;
   let advSearchQuery = "";
+
+  // ---- Multi Entry (many sites, one day) ----
+  let multiDate = null;
+  let multiType = "out"; // in | out
+  function newMultiRow(){ return {party:"", amount:"", remark:""}; }
+  let multiRows = [newMultiRow(), newMultiRow(), newMultiRow()];
 
   // ---- Copy to another company ----
   let selectMode = false;
@@ -1225,6 +1231,7 @@
       ["dashboard","🏠","Home / Dashboard"],
       ["entryIn","➕","Cash In"],
       ["entryOut","➖","Cash Out"],
+      ["multiEntry","🗂","Multi Entry"],
       ["cashflow","📄","Cash Flow"],
       ["calendar","📅","Calendar"],
       ["search","🔍","Advanced Search"],
@@ -1290,6 +1297,7 @@
     else if(view==="addCompany") renderAddCompany(screen);
     else if(view==="renameCompany") renderRenameCompany(screen, comp);
     else if(view==="entryForm") renderEntryForm(screen, comp);
+    else if(view==="multiEntry") renderMultiEntry(screen, comp);
     else if(view==="users") renderUsers(screen);
     else if(view==="editUser") renderEditUser(screen);
     else if(view==="history") renderHistory(screen);
@@ -1304,6 +1312,7 @@
       ["cashflow","📄","Cash Flow"],
       ["calendar","📅","Calendar"],
       ["__fab__","",""],
+      ["multiEntry","🗂","Multi"],
       ["search","🔍","Search"],
       ["ledgerList","📒","Ledger"],
       ["exportBackup","⇅","Export"],
@@ -1360,6 +1369,10 @@
     l2.onclick = ()=>{ view="ledgerList"; render(); };
     links.appendChild(l1); links.appendChild(l2);
     screen.appendChild(links);
+
+    const multiBtn = el("button",{class:"action-btn ghost", style:"width:100%;margin:12px 0;"},"🗂  Multi Entry (Many Sites)");
+    multiBtn.onclick = ()=>{ view="multiEntry"; render(); };
+    screen.appendChild(multiBtn);
 
     const pdfBtn = el("button",{class:"action-btn ghost", style:"width:100%;margin-bottom:16px;"},"🖨  PDF Report (Print)");
     pdfBtn.onclick = ()=> exportDashboardPDF(comp, bal);
@@ -2137,6 +2150,147 @@
     save();
   }
 
+  // ---------------- Multi Entry (many sites in one day) ----------------
+  function renderMultiEntry(screen, comp){
+    if(!multiDate) multiDate = lastUsedDate || todayStr();
+
+    screen.appendChild(el("h1",{class:"page-title"},"Multi Entry — Many Sites"));
+    const card = el("div",{class:"form-card", style:"max-width:640px;"});
+
+    // Date
+    const dateInput = el("input",{type:"date", value:multiDate});
+    dateInput.onchange = (e)=>{ multiDate = e.target.value || todayStr(); };
+    card.appendChild(el("div",{class:"field"},[el("label",{},"Date (sarv entries sathi)"), dateInput]));
+
+    // Type toggle
+    const typeWrap = el("div",{class:"toolbar"});
+    [["in","➕ Cash In"],["out","➖ Cash Out"]].forEach(([id,label])=>{
+      const chip = el("button",{class:"filter-chip"+(multiType===id?" active":"")}, label);
+      chip.onclick = ()=>{ multiType = id; render(); };
+      typeWrap.appendChild(chip);
+    });
+    card.appendChild(typeWrap);
+
+    // Party suggestions
+    const dl = el("datalist",{id:"multi-parties"});
+    partiesOf(comp.id).forEach(p=> dl.appendChild(el("option",{value:p})));
+    card.appendChild(dl);
+
+    // Total
+    const totalBox = el("div",{id:"multi-total", class:"mono", style:"font-weight:700;font-size:16px;margin:4px 0 14px 0;"});
+    function updateTotal(){
+      let sum = 0, cnt = 0;
+      multiRows.forEach(r=>{ const a = parseFloat(r.amount); if(r.party.trim() && a>0){ sum += a; cnt++; } });
+      totalBox.textContent = cnt+" entries  ·  Total: "+fmt(sum);
+      totalBox.style.color = multiType==="in" ? "var(--green)" : "var(--maroon)";
+    }
+
+    // Rows
+    multiRows.forEach((r, i)=>{
+      const box = el("div",{style:"border:1px solid var(--paper-line);border-radius:12px;padding:10px;margin-bottom:10px;background:#FFFEFB;"});
+
+      const head = el("div",{style:"display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"});
+      head.appendChild(el("span",{class:"sr-no mono", style:"font-weight:700;color:var(--mustard);"},"#"+(i+1)));
+      const del = el("button",{class:"icon-btn"},"🗑");
+      del.onclick = ()=>{
+        multiRows.splice(i,1);
+        if(multiRows.length===0) multiRows.push(newMultiRow());
+        render();
+      };
+      head.appendChild(del);
+      box.appendChild(head);
+
+      const party = el("input",{placeholder:"Site / Party name", value:r.party, list:"multi-parties", autocomplete:"off",
+        style:"width:100%;padding:11px 12px;border-radius:10px;border:1.5px solid var(--paper-line);font-size:15px;margin-bottom:8px;font-family:inherit;"});
+      party.oninput = (e)=>{ r.party = e.target.value; updateTotal(); };
+      box.appendChild(party);
+
+      const line = el("div",{style:"display:grid;grid-template-columns:1fr 1.4fr;gap:8px;"});
+      const amt = el("input",{type:"number", step:"0.01", placeholder:"₹ Amount", value:r.amount, class:"mono",
+        style:"padding:11px 12px;border-radius:10px;border:1.5px solid var(--paper-line);font-size:15px;font-weight:600;width:100%;"});
+      amt.oninput = (e)=>{ r.amount = e.target.value; updateTotal(); };
+      const remark = el("input",{placeholder:"Remark (optional)", value:r.remark,
+        style:"padding:11px 12px;border-radius:10px;border:1.5px solid var(--paper-line);font-size:15px;width:100%;font-family:inherit;"});
+      remark.oninput = (e)=>{ r.remark = e.target.value; };
+      // Enter on last row's remark => new row
+      remark.addEventListener("keydown", (e)=>{
+        if(e.key==="Enter" && i===multiRows.length-1){
+          e.preventDefault();
+          multiRows.push(newMultiRow());
+          render();
+          setTimeout(()=>{ const all = document.querySelectorAll('input[list="multi-parties"]'); if(all.length) all[all.length-1].focus(); }, 30);
+        }
+      });
+      line.appendChild(amt); line.appendChild(remark);
+      box.appendChild(line);
+      card.appendChild(box);
+    });
+
+    const addRow = el("button",{class:"btn-secondary", style:"margin-top:0;margin-bottom:14px;"},"+ Add Another Site");
+    addRow.onclick = ()=>{
+      multiRows.push(newMultiRow());
+      render();
+      setTimeout(()=>{ const all = document.querySelectorAll('input[list="multi-parties"]'); if(all.length) all[all.length-1].focus(); }, 30);
+    };
+    card.appendChild(addRow);
+
+    card.appendChild(totalBox);
+    updateTotal();
+
+    // Save All
+    const saveBtn = el("button",{class:"btn-primary "+(multiType==="in"?"green":"maroon")},"💾 Save All Entries");
+    saveBtn.onclick = ()=>{
+      const valid = [];
+      for(let i=0;i<multiRows.length;i++){
+        const r = multiRows[i];
+        const p = r.party.trim();
+        const a = parseFloat(r.amount);
+        const empty = !p && !r.amount && !r.remark.trim();
+        if(empty) continue;
+        if(!p){ alert("Row #"+(i+1)+": Site / Party name taka"); return; }
+        if(!a || a<=0){ alert("Row #"+(i+1)+": Amount barobar taka"); return; }
+        valid.push({party:p, amount:a, remark:r.remark.trim()});
+      }
+      if(valid.length===0){ alert("Kamit kami ek entry bhara"); return; }
+
+      // duplicate warning (same date + party + type + amount already aahe ka)
+      const existing = new Set(companyTx(comp.id).map(sameTxKey));
+      const dups = valid.filter(v=> existing.has(sameTxKey({date:multiDate, party:v.party, type:multiType, amount:v.amount})));
+      if(dups.length>0){
+        if(!confirm(dups.length+" entry(ies) already aahet (same date, party, amount). Tari save karaychi ka?")) return;
+      }
+
+      const base = Date.now();
+      valid.forEach((v,i)=>{
+        data.transactions.push({
+          id: uid(), companyId: comp.id, type: multiType, date: multiDate,
+          party: v.party, amount: v.amount, remark: v.remark,
+          createdAt: base + i, createdBy: currentUser.username
+        });
+      });
+      logActivity("Multi entry: added "+valid.length+" "+(multiType==="in"?"Cash In":"Cash Out")+" transaction(s) for "+fmtDate(multiDate));
+      save();
+
+      lastUsedDate = multiDate;
+      // Show that date in Cash Flow so Select & Copy can be used right away
+      dateFilter = "custom"; customDate = multiDate; searchQuery = "";
+      multiRows = [newMultiRow(), newMultiRow(), newMultiRow()];
+      view = "cashflow";
+      render();
+    };
+    card.appendChild(saveBtn);
+
+    const clr = el("button",{class:"btn-secondary"},"Clear All Rows");
+    clr.onclick = ()=>{
+      if(!confirm("Sarv rows clear karaychi ka?")) return;
+      multiRows = [newMultiRow(), newMultiRow(), newMultiRow()];
+      render();
+    };
+    card.appendChild(clr);
+
+    screen.appendChild(card);
+  }
+
   function renderEntryForm(screen, comp){
     const editing = editingTxId ? data.transactions.find(t=>t.id===editingTxId) : null;
     const type = editing ? editing.type : entryType;
@@ -2313,6 +2467,9 @@
     outBtn.onclick = ()=>{ entryType="out"; editingTxId=null; view="entryForm"; overlay=null; render(); };
     choice.appendChild(inBtn); choice.appendChild(outBtn);
     sheet.appendChild(choice);
+    const multiBtn = el("button",{class:"btn-secondary", style:"margin-top:12px;"},"🗂 Multi Entry (Many Sites)");
+    multiBtn.onclick = ()=>{ view="multiEntry"; overlay=null; render(); };
+    sheet.appendChild(multiBtn);
     ov.appendChild(sheet);
     app.appendChild(ov);
   }
