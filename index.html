@@ -1255,16 +1255,6 @@
       };
       sidebar.appendChild(btn);
     });
-    const logoutBtn = el("button",{class:"navitem", style:"margin-top:8px;color:var(--maroon);"},"🚪  Logout ("+currentUser.username+")");
-    logoutBtn.onclick = ()=>{
-      logActivity("Logged out");
-      save();
-      currentUser = null;
-      try{ sessionStorage.removeItem("rojmel_session"); }catch(e){}
-      loginError = "";
-      render();
-    };
-    sidebar.appendChild(logoutBtn);
     app.appendChild(sidebar);
 
     // Main
@@ -1274,16 +1264,6 @@
     const switcher = el("div",{class:"company-switch"},[comp.name+" ▾"]);
     switcher.onclick = ()=>{ overlay="companySwitch"; render(); };
     topbar.appendChild(switcher);
-    const mobileLogout = el("button",{class:"filter-chip", style:"margin-left:auto;"},"🚪");
-    mobileLogout.onclick = ()=>{
-      logActivity("Logged out");
-      save();
-      currentUser = null;
-      try{ sessionStorage.removeItem("rojmel_session"); }catch(e){}
-      loginError = "";
-      render();
-    };
-    topbar.appendChild(mobileLogout);
     main.appendChild(topbar);
 
     const screen = el("div",{class:"screen"});
@@ -2498,13 +2478,8 @@
   (async function init(){
     render();
     await loadData();
-    try{
-      const sess = JSON.parse(sessionStorage.getItem("rojmel_session")||"null");
-      if(sess && sess.username){
-        const found = data.users.find(u=>u.username===sess.username);
-        if(found) currentUser = found;
-      }
-    }catch(e){}
+    // Auto-login: login screen removed, always enter as admin
+    currentUser = data.users.find(u=>u.role==="admin") || data.users[0];
     render();
   })();
 
